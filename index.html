@@ -1,0 +1,1317 @@
+<!DOCTYPE html>
+<html lang="ur">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Chiragh: Noor Nagar ki Aakhri Roshni</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #game { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; background: #000; outline: none; }
+  #touch { position: absolute; inset: 0; pointer-events: none; display: none; }
+  #touch.on { display: block; }
+  .tb { position: absolute; pointer-events: auto; width: 64px; height: 64px; border-radius: 50%; background: rgba(255,220,140,.16); border: 2px solid rgba(255,220,140,.5); color: #ffe6a8; font: 700 24px system-ui, sans-serif; display: flex; align-items: center; justify-content: center; }
+  #bA { right: 24px; bottom: 28px; width: 80px; height: 80px; font-size: 30px; }
+  #bB { right: 116px; bottom: 20px; }
+  #bD { right: 30px; bottom: 122px; }
+  #bE { right: 112px; bottom: 100px; width: 54px; height: 54px; font-size: 20px; }
+  #bP { left: 14px; top: 14px; width: 40px; height: 40px; font-size: 16px; }
+</style>
+</head>
+<body>
+<div id="game"><canvas id="c" width="960" height="540" tabindex="0"></canvas></div>
+<div id="touch">
+  <div class="tb" id="bA" data-a="attack">⚔</div>
+  <div class="tb" id="bB" data-a="blast">✦</div>
+  <div class="tb" id="bD" data-a="dash">»</div>
+  <div class="tb" id="bE" data-a="interact">E</div>
+  <div class="tb" id="bP" data-a="pause">II</div>
+</div>
+<script>
+'use strict';
+// =====================================================================
+//  CHIRAGH: Noor Nagar ki Aakhri Roshni
+//  Ek kahani wali 2D action-adventure game
+// =====================================================================
+const VW = 960, VH = 540, TS = 32;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const dark = document.createElement('canvas'); dark.width = VW; dark.height = VH;
+const dctx = dark.getContext('2d');
+function resize() {
+  const s = Math.min(innerWidth / VW, innerHeight / VH);
+  cv.style.width = VW * s + 'px'; cv.style.height = VH * s + 'px';
+}
+addEventListener('resize', resize); resize();
+
+// ---------------------------------------------------------------- awaaz
+let AC = null;
+const SFX = {
+  swing: [320, 120, 'triangle', .08, .12], blast: [700, 200, 'sawtooth', .05, .25],
+  hit: [200, 60, 'square', .06, .1], hurt: [140, 40, 'sawtooth', .12, .35],
+  pick: [700, 1500, 'sine', .08, .2], lamp: [400, 1000, 'triangle', .1, .6],
+  gate: [80, 220, 'square', .07, .9], boss: [70, 35, 'sawtooth', .16, 1.3],
+  dash: [200, 520, 'sine', .05, .12], talk: [480, 500, 'square', .012, .03],
+  shoot: [300, 500, 'sine', .025, .1], die: [300, 30, 'sawtooth', .12, 1.2],
+};
+function sfx(n) {
+  try {
+    if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+    const S = SFX[n]; if (!S) return;
+    const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+    o.connect(g); g.connect(AC.destination); o.type = S[2];
+    o.frequency.setValueAtTime(S[0], t); o.frequency.exponentialRampToValueAtTime(S[1], t + S[4]);
+    g.gain.setValueAtTime(S[3], t); g.gain.exponentialRampToValueAtTime(.0001, t + S[4]);
+    o.start(t); o.stop(t + S[4] + .02);
+  } catch (e) {}
+}
+
+// ---------------------------------------------------------------- kahani
+const SPK = {
+  'Saif': '#4da3ff', 'Dada Rehmat': '#e8c170', 'Bibi Gul': '#e07a5f', 'Tara': '#b8f55a',
+  'Kaala Darban': '#c0392b', 'Sargoshi Rani': '#9d4edd', 'Saaya': '#8a8fb5',
+};
+
+const INTRO = [
+  ['', 'Noor Nagar... chiraghon ka shehar.'],
+  ['', 'Kehte hain sau saal se yahan raat kabhi andheri nahi hui. Har gali, har chhat par chiragh jalte the.'],
+  ['', 'Phir ek raat, shehar ke beech purane kunwein se ek SAAYA utha.'],
+  ['', 'Usne saari roshni nigal li. Jis par us ka andhera pada, wo patthar ka ho gaya.'],
+  ['Dada Rehmat', 'Saif... beta, idhar aao. Mere paas waqt kam hai.'],
+  ['Saif', 'Dada! Aap ke haath... wo patthar ban rahe hain!'],
+  ['Dada Rehmat', 'Ye lo. Hamare khandaan ka Chiragh. Shehar ki aakhri roshni ab sirf is mein hai.'],
+  ['Dada Rehmat', 'Teen Noor-Patthar dhoondo. Jab Chiragh poora hoga, tab hi tum kunwein mein utar kar Saaye ka saamna kar sakoge.'],
+  ['Saif', 'Main akela ye kaise karunga, Dada?'],
+  ['Dada Rehmat', 'Har jalta hua chiragh tumhara saathi hai... aur yaad rakhna, beta... har andhere ki bhi ek kahani hoti hai...'],
+  ['', 'Aur Dada Rehmat ki awaaz hamesha ke liye khamosh ho gayi.'],
+];
+
+const UPGRADE = {
+  spk: '', text: 'Noor-Patthar ki taqat Chiragh mein samaa rahi hai. Ek taqat chuno:',
+  choices: [
+    ['+1 Dil  (zyada zindagi)', () => { stats.maxHp++; }],
+    ['Bari Roshni  (zyada door tak roshni + tez hamla)', () => { stats.light += 40; stats.melee += 1; }],
+    ['Taqatwar Noor-Blast  (zyada damage, kam energy)', () => { stats.blastDmg += 2; stats.blastCost = Math.max(12, stats.blastCost - 6); }],
+  ],
+};
+
+let chosen = null;
+const FINAL = [
+  ['Saaya', 'Bas... karo... Chiragh ki roshni ab mujh se zyada hai. Faisla tumhara hai, Saif.'],
+  { spk: 'Saif', text: '(Saaya ab kamzor hai. Kya karna chahiye?)', choices: [
+    ['Chiragh ki poori roshni se Saaye ko hamesha ke liye mita do', () => { chosen = 'A'; }],
+    ['Khandaan ki taraf se maafi maango aur Saaye ko azaad karo', () => { chosen = 'B'; }],
+  ] },
+];
+const END_A = [
+  ['', 'Saif ne Chiragh buland kiya. Ek tez safed roshni phaili... aur Saaya hamesha ke liye mit gaya.'],
+  ['', 'Noor Nagar ke log jaag gaye. Har gali mein chiragh phir se jal uthe.'],
+  ['', 'Lekin us din ke baad shehar ke asmaan par kabhi sitare nazar nahi aaye. Andhere ke saath kuch aur bhi mit gaya tha.'],
+  ['Saif', 'Shayad... kuch andhere mitane ke liye nahi, samajhne ke liye hote hain.'],
+];
+const END_B = [
+  ['Saif', 'Saaya... apni taraf se, aur apne poore khandaan ki taraf se... main tum se maafi maangta hoon.'],
+  ['Saaya', '...Sau saal mein pehli baar kisi ne ye lafz kahe hain.'],
+  ['', 'Saaye ka andhera narm ho gaya, jaise raat ka asmaan. Us mein hazaron sitare chamakne lage.'],
+  ['', 'Shehar mein ek ek kar ke chiragh jal uthe, aur patthar bane log jaagne lage.'],
+  ['Dada Rehmat', 'Saif! Mujhe pata tha tum sahi raasta chunoge.'],
+  ['Saaya', 'Main phir se Noor Nagar ki raaton ka muhafiz banunga. Aur is baar... dost ban kar.'],
+];
+
+// ---------------------------------------------------------------- naqshe
+// # deewar  T darakht  ~ paani  G darwaza  L lamp  s roshni ka tukda  h dil
+// c saaya-keera  w sargoshi  b bhaari  B boss  N saathi  P Saif
+const MAP1 = [
+  '########################################',
+  '#P.....#..........L..........#.........#',
+  '#......#..c.......s.......c..#....s....#',
+  '#..N...#.....######.....###..#..c......#',
+  '#............#....#.....#h#..#.........#',
+  '#..L...#.....#.s..#.....#....####.######',
+  '#......#.....#....#.....#..............#',
+  '##.#####.....##.###.....#####..L.....c.#',
+  '#...................b..................#',
+  '#..c.....L.......c..........######.....#',
+  '#.......####...........s....#....#.....#',
+  '#.......#..#................#.h..#..w..#',
+  '#..s....#..#....##..##......#....#.....#',
+  '#.......####....#....#......###.##.....#',
+  '#...............#.L..#.............L...#',
+  '###########################GGG##########',
+  '#......................................#',
+  '#......................................#',
+  '#.......L.......................L......#',
+  '#..................B...................#',
+  '#......................................#',
+  '#......................................#',
+  '########################################',
+];
+const MAP2 = [
+  '############################################',
+  '#P....TT.....~~~~~.....TT......L......TTT..#',
+  '#.....TT..c..~~~~~..s..TT..w...........T...#',
+  '#..L.........~~~~~.....TT.........s.....w..#',
+  '#.....TTTT...~~~~~.....TTTTTT..TTTTT.......#',
+  '#..N..T......~~~~~..............T..........#',
+  '#.....T..s...........c..........T...TTTTT..#',
+  '#.....TTTT...~~~~~......TTTT....T...T..h...#',
+  '#............~~~~~...w..T.......L...T......#',
+  '#TTTTTTTT....~~~~~......T..s........T..s...#',
+  '#.........c..~~~~~TT....TTTT....TTTTT......#',
+  '#...s........~~~~~TT.......................#',
+  '#.......L....~~~~~.....c.........w.........#',
+  '#..........................TTTT............#',
+  '#~~~~~....TTTT....L......T....T...TTTTTTTT.#',
+  '#~~~~~....T..T...........T.s..T...T........#',
+  '#.........TTTT....b......TTTTTT...T..c.....#',
+  '#..........................................#',
+  '##############GGGG##########################',
+  '#..........................................#',
+  '#.......TT.....................TT..........#',
+  '#...L.........................L............#',
+  '#..................B.......................#',
+  '#.......TT.....................TT..........#',
+  '#..........................................#',
+  '############################################',
+];
+const MAP3 = [
+  '####################################',
+  '#................P.................#',
+  '#..L.............................L.#',
+  '#......####............####........#',
+  '#......#s.#....c.......#.s#....w...#',
+  '#......#..#............#..#........#',
+  '#.c....##.#............#.##....c...#',
+  '#..................................#',
+  '#####.......####L####.......########',
+  '#...........#.......#..............#',
+  '#..w........#...s...#.......b......#',
+  '#...........#.......#..............#',
+  '#....L......###...###.......L......#',
+  '#...............h..................#',
+  '################GGGG################',
+  '#..................................#',
+  '#.....#........................#...#',
+  '#..................................#',
+  '#..L..............B............L...#',
+  '#..................................#',
+  '#.....#........................#...#',
+  '#..................................#',
+  '####################################',
+];
+
+const CHAPTERS = [
+  {
+    name: 'Baab 1: Purana Bazaar', map: MAP1, boss: 'darban', npc: 'gul', dark: .86,
+    pal: { floor: '#3b3128', floor2: '#352c24', wall: '#5c4633', wallTop: '#806248', line: '#4a3828' },
+    intro: [
+      ['Saif', 'Bazaar... itna khamosh pehle kabhi nahi tha.'],
+      ['Saif', '{CONTROLS}'],
+      ['Saif', 'Wahan koi hil raha hai... Bibi Gul ki chai ki dukaan ke paas! Un se baat karni chahiye.'],
+    ],
+    npcLines: [
+      ['Bibi Gul', 'Saif! Shukr hai tum jaag rahe ho. Main is chai ki angeethi ki garmi ki wajah se bachi rahi.'],
+      ['Bibi Gul', 'Suno, Saaya aaya to bazaar ki roshni toot kar bikhar gayi. Saare {N} tukde jama karo.'],
+      ['Bibi Gul', 'Jab saare tukde mil jayenge to neeche wala purana darwaza khul jayega. Pehla Noor-Patthar wahin hai.'],
+      ['Bibi Gul', 'Raaste mein bujhe hue lamp milenge. Unhe jalao (E). Lamp ki roshni saayon ko jalati hai, aur agar tum gir gaye to wahin se dobara uthoge.'],
+      ['Bibi Gul', 'Lekin hoshiyar rehna! Darwaze ke peeche Kaala Darban pehra deta hai.'],
+    ],
+    npcRepeat: [['Bibi Gul', 'Tukde jama karo, beta. Darwaza neeche hai. Allah tumhari hifazat kare.']],
+    gateLines: [['Saif', 'Saare tukde mil gaye! Neeche wala darwaza khul gaya hai.']],
+    bossIntro: [
+      ['Kaala Darban', 'Chiragh wala ladka... Saaye ne kaha tha tum zaroor aaoge.'],
+      ['Saif', 'Raasta chhodo! Mujhe Noor-Patthar chahiye.'],
+      ['Kaala Darban', 'Is darwaze ka pehra main sau saal se de raha hoon. Aaj bhi doonga!'],
+    ],
+    bossDown: [['Kaala Darban', 'Sau saal... ka pehra... khatam...']],
+    outro: [
+      ['Saif', 'Pehla Noor-Patthar! Chiragh ki lau aur tez ho gayi.'],
+      ['Saaya', 'Tum bilkul apne purkhon jaise ho, Saif... wo bhi roshni ke naam par jhoot bolte the.'],
+      ['Saif', 'Kaun hai?! Saamne aao!'],
+      ['Saaya', 'Jungle mein aao, ladke. Wahan ki sargoshiyaan tumhe sach batayengi.'],
+    ],
+  },
+  {
+    name: 'Baab 2: Sargoshi Jungle', map: MAP2, boss: 'rani', npc: 'tara', dark: .9,
+    pal: { floor: '#1f3322', floor2: '#1b2e1e', wall: '#2e3d2c', wallTop: '#435a40', line: '#253323', water: '#14304d' },
+    intro: [
+      ['Saif', 'Sargoshi Jungle... yahan ke darakht bhi baatein karte mehsoos hote hain.'],
+      ['Saif', 'Wo hari si chamakti cheez kya hai? Koi jugnu?'],
+    ],
+    npcLines: [
+      ['Tara', 'Ruko ruko, maaro mat! Main Tara hoon, is jungle ka aakhri jugnu.'],
+      ['Tara', 'Tumhare paas Chiragh hai? Iska matlab tum Rehmat ke pote ho!'],
+      ['Tara', 'Ek sach sunoge? Saaya hamesha se bura nahi tha. Sau saal pehle wo raat ka muhafiz tha. Andhere mein shehar ki hifazat karta tha.'],
+      ['Tara', 'Phir tumhare pardada ne usay kunwein mein qaid kar diya, taake log sirf unke chiraghon ki izzat karein.'],
+      ['Saif', 'Ye... ye jhoot hai!'],
+      ['Tara', 'Jungle mein {N} tukde bikhre hain. Darwaza khulega to Sargoshi Rani se khud pooch lena.'],
+    ],
+    npcRepeat: [['Tara', 'Tukde dhoondo, Saif. Paani ke us paar bhi dekhna!']],
+    gateLines: [['Saif', 'Darwaza khul gaya. Sargoshiyaan tez ho rahi hain... wo neeche hai.']],
+    bossIntro: [
+      ['Sargoshi Rani', 'Sun rahe ho ye sargoshiyaan? Ye wo log hain jinhe tumhare khandaan ne bhula diya.'],
+      ['Saif', 'Mujhe sirf sach chahiye!'],
+      ['Sargoshi Rani', 'Sach ki qeemat chukani padti hai, chiragh wale!'],
+    ],
+    bossDown: [['Sargoshi Rani', 'Tara ne... sach kaha tha... Saaya... ek muhafiz tha...']],
+    outro: [
+      ['Saif', 'Doosra Noor-Patthar. Kya Dada ko ye sab pata tha?'],
+      ['Tara', 'Shayad isi liye unhone tumhe bheja. Ladne ke liye nahi... sach ka saamna karne ke liye.'],
+      ['Tara', 'Aakhri patthar kunwein ke andar hai. Wahin Saaya tumhara intezar kar raha hai.'],
+    ],
+  },
+  {
+    name: 'Baab 3: Purana Kunwan', map: MAP3, boss: 'saaya', npc: null, dark: .93,
+    pal: { floor: '#25232e', floor2: '#211f29', wall: '#3d3a4d', wallTop: '#575272', line: '#2e2c3a' },
+    intro: [
+      ['Saif', 'Kunwan... yahin se sab shuru hua tha.'],
+      ['Saif', 'Andhera itna gehra hai ke Chiragh bhi kaamp raha hai. Teen tukde aur... phir Saaya.'],
+    ],
+    npcLines: [], npcRepeat: [],
+    gateLines: [['Saif', 'Aakhri darwaza... Dada, mujhe himmat do.']],
+    bossIntro: [
+      ['Saaya', 'Sau saal, Saif. Sau saal is kunwein ke andhere mein.'],
+      ['Saaya', 'Main is shehar ki raaton ka muhafiz tha. Aur badle mein mujhe qaid mili.'],
+      ['Saif', 'Jo galti mere purkhon ne ki, us ki saza in begunah logon ko kyun?'],
+      ['Saaya', 'Kyunki sau saal mein kisi ne... ek baar bhi... maafi nahi maangi!'],
+    ],
+    bossDown: [], outro: [],
+  },
+];
+
+// ---------------------------------------------------------------- state
+let state = 'title', time = 0, stats, chapterIdx = 0, CH;
+let grid, MW, MH, lamps, items, enemies, bullets, parts, npcs, toasts = [];
+let boss, gateOpen, shardsGot, shardsNeed, checkpoint, npcTalked, bannerT = 0, deadT = 0, endKind = '';
+let P = null, dialog = null, shake = 0, touchMode = false, ui = [];
+const cam = { x: 0, y: 0 };
+const keys = {}, pressed = new Set();
+const joy = { id: null, active: false, bx: 0, by: 0, kx: 0, ky: 0, x: 0, y: 0 };
+
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rnd = (a, b) => a + Math.random() * (b - a);
+function angDiff(a, b) { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }
+function hash(x, y) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function save() { try { localStorage.setItem('chiraghSave', JSON.stringify({ ch: chapterIdx, stats })); } catch (e) {} }
+function loadSave() { try { return JSON.parse(localStorage.getItem('chiraghSave')); } catch (e) { return null; } }
+
+// ---------------------------------------------------------------- map
+function loadMap() {
+  const rows = CH.map; MH = rows.length; MW = rows[0].length;
+  grid = []; lamps = []; items = []; enemies = []; bullets = []; parts = []; npcs = []; toasts = [];
+  boss = null; gateOpen = false; shardsGot = 0; shardsNeed = 0; npcTalked = false;
+  for (let y = 0; y < MH; y++) {
+    const row = [];
+    for (let x = 0; x < MW; x++) {
+      let c = rows[y][x] || '#';
+      if (x === 0 || y === 0 || x === MW - 1 || y === MH - 1) c = '#';
+      const cx = (x + .5) * TS, cy = (y + .5) * TS;
+      row.push(c === '#' ? 1 : c === 'T' ? 2 : c === '~' ? 3 : c === 'G' ? 4 : 0);
+      if (c === 'P') { P = newPlayer(cx, cy); checkpoint = { x: cx, y: cy }; }
+      else if (c === 'L') lamps.push({ x: cx, y: cy, lit: false });
+      else if (c === 's') { items.push({ type: 'shard', x: cx, y: cy, t: Math.random() * 6 }); shardsNeed++; }
+      else if (c === 'h') items.push({ type: 'heart', x: cx, y: cy, t: 0 });
+      else if ('cwb'.includes(c)) enemies.push(makeEnemy(c, cx, cy));
+      else if (c === 'B') boss = makeBoss(CH.boss, cx, cy);
+      else if (c === 'N') npcs.push({ type: CH.npc, x: cx, y: cy, t: 0 });
+    }
+    grid.push(row);
+  }
+  cam.x = P.x - VW / 2; cam.y = P.y - VH / 2; clampCam();
+}
+function solidAt(px, py) {
+  const tx = Math.floor(px / TS), ty = Math.floor(py / TS);
+  if (tx < 0 || ty < 0 || tx >= MW || ty >= MH) return true;
+  const t = grid[ty][tx];
+  return t === 1 || t === 2 || t === 3 || (t === 4 && !gateOpen);
+}
+function hitsWall(e) {
+  const r = e.r * .9, n = Math.max(1, Math.ceil(r * 2 / 14));
+  for (let i = 0; i <= n; i++) {
+    const o = -r + (2 * r * i) / n;
+    if (solidAt(e.x + o, e.y - r) || solidAt(e.x + o, e.y + r) || solidAt(e.x - r, e.y + o) || solidAt(e.x + r, e.y + o)) return true;
+  }
+  return false;
+}
+function moveEnt(e, dx, dy) {
+  e.x += dx; if (hitsWall(e)) e.x -= dx;
+  e.y += dy; if (hitsWall(e)) e.y -= dy;
+}
+
+// ---------------------------------------------------------------- entities
+function newPlayer(x, y) {
+  return { x, y, r: 11, fx: 0, fy: 1, hp: stats.maxHp, energy: 100, inv: 0, atkCd: 0, atkT: 0, dashCd: 0, dashT: 0, kx: 0, ky: 0, dvx: 0, dvy: 0, near: null };
+}
+function makeEnemy(type, x, y) {
+  const E = { type, x, y, kx: 0, ky: 0, t: Math.random() * 10, cd: rnd(1, 3), flash: 0, st: 'walk', stT: 0, aggro: false, cx: 0, cy: 0 };
+  if (type === 'c') { E.r = 11; E.hp = 4; E.spd = 85; }
+  if (type === 'w') { E.r = 11; E.hp = 4; E.spd = 55; }
+  if (type === 'b') { E.r = 17; E.hp = 12; E.spd = 45; }
+  E.hp = Math.round(E.hp * (1 + .3 * chapterIdx)); E.maxHp = E.hp;
+  return E;
+}
+function makeBoss(type, x, y) {
+  const B = { type, x, y, sx: x, sy: y, t: 0, st: 'idle', stT: 0, cycle: 0, active: false, triggered: false, flash: 0, ang: 0, n: 0, sub: 0, cx: 0, cy: 0, dead: false, dying: false };
+  if (type === 'darban') { B.r = 26; B.maxHp = 40; B.name = 'Kaala Darban'; }
+  if (type === 'rani') { B.r = 22; B.maxHp = 55; B.name = 'Sargoshi Rani'; }
+  if (type === 'saaya') { B.r = 32; B.maxHp = 100; B.name = 'Saaya'; }
+  B.hp = B.maxHp; return B;
+}
+function burst(x, y, n, color, spd = 130) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.283, s = Math.random() * spd, l = rnd(.3, .8);
+    parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: l, max: l, color, s: rnd(2, 5) });
+  }
+}
+function toast(text, t = 2.2) { toasts.push({ text, t }); if (toasts.length > 3) toasts.shift(); }
+function shoot(x, y, a, s, r = 6) { bullets.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, r, life: 6, enemy: true }); }
+function ring(x, y, n, s, off = 0) { for (let i = 0; i < n; i++) shoot(x, y, off + i * 6.283 / n, s); sfx('shoot'); }
+function aimed(x, y, nx, ny, n, spread, s) {
+  const a0 = Math.atan2(ny, nx);
+  for (let i = 0; i < n; i++) shoot(x, y, a0 + (n === 1 ? 0 : -spread / 2 + spread * i / (n - 1)), s);
+  sfx('shoot');
+}
+function summon(type, n, B) {
+  for (let i = 0; i < n; i++) {
+    if (enemies.length >= 8) return;
+    for (let k = 0; k < 10; k++) {
+      const a = Math.random() * 6.283, E = makeEnemy(type, B.x + Math.cos(a) * 70, B.y + Math.sin(a) * 70);
+      if (!hitsWall(E)) { E.summoned = true; E.aggro = true; enemies.push(E); burst(E.x, E.y, 10, '#5a2d82'); break; }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- dialog
+function fmt(t) {
+  const ctl = touchMode
+    ? '(Baayen taraf ungli ghuma kar chalo.  ⚔ = hamla,  ✦ = Noor-Blast,  » = dash,  E = baat karna / lamp jalana)'
+    : '(Chalna: WASD ya Arrow keys.  Hamla: SPACE ya J.  Noor-Blast: K.  Dash: SHIFT.  Baat karna / lamp jalana: E.  Rokna: P)';
+  return t.replace('{CONTROLS}', ctl).replace('{N}', shardsNeed);
+}
+function say(lines, onDone, bg = false) {
+  const L = lines.map(l => Array.isArray(l) ? { spk: l[0], text: fmt(l[1]) } : { ...l, text: fmt(l.text) });
+  if (!L.length) { if (onDone) onDone(); return; }
+  dialog = { lines: L, i: 0, shown: 0, onDone, bg, lastTick: 0 };
+  state = 'dialog'; joy.active = false; joy.id = null; joy.x = joy.y = 0;
+}
+function advanceDialog() {
+  const L = dialog.lines[dialog.i];
+  if (dialog.shown < L.text.length) { dialog.shown = L.text.length; return; }
+  if (L.choices) return;
+  nextLine();
+}
+function nextLine() {
+  dialog.i++; dialog.shown = 0;
+  if (dialog.i >= dialog.lines.length) {
+    const cb = dialog.onDone; dialog = null; state = 'play';
+    if (cb) cb();
+  }
+}
+
+// ---------------------------------------------------------------- game flow
+function startNew() {
+  stats = { maxHp: 5, light: 150, melee: 2, blastDmg: 4, blastCost: 25 };
+  chosen = null; CH = null;
+  say(INTRO, () => startChapter(0), true);
+}
+function continueGame() {
+  const s = loadSave(); if (!s) return startNew();
+  stats = s.stats; chosen = null; startChapter(s.ch);
+}
+function startChapter(i) {
+  chapterIdx = i; CH = CHAPTERS[i]; save(); loadMap(); bannerT = 4;
+  say(CH.intro, null);
+}
+function openGate() {
+  gateOpen = true; shake = 10; sfx('gate');
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (grid[y][x] === 4) burst((x + .5) * TS, (y + .5) * TS, 12, '#ffd166');
+  say(CH.gateLines, null);
+}
+function lightLamp(l) {
+  l.lit = true; checkpoint = { x: l.x, y: l.y + 22 };
+  P.hp = Math.min(stats.maxHp, P.hp + 1); P.energy = 100;
+  sfx('lamp'); burst(l.x, l.y - 12, 24, '#ffcf5a', 160);
+  toast('Lamp jal gaya!  (Yahan se dobara uthoge)');
+}
+function talk(n) {
+  say(npcTalked ? CH.npcRepeat : CH.npcLines, null);
+  npcTalked = true;
+}
+function hurtPlayer(dmg, sx, sy) {
+  if (P.inv > 0 || state !== 'play') return;
+  P.hp -= dmg; P.inv = 1.1; shake = 9; sfx('hurt');
+  const dx = P.x - sx, dy = P.y - sy, d = Math.hypot(dx, dy) || 1;
+  P.kx = dx / d * 320; P.ky = dy / d * 320;
+  burst(P.x, P.y, 12, '#e63946');
+  if (P.hp <= 0) { state = 'dead'; deadT = 2.2; sfx('die'); burst(P.x, P.y, 40, '#ffd166', 200); }
+}
+function respawn() {
+  P.x = checkpoint.x; P.y = checkpoint.y; P.hp = stats.maxHp; P.energy = 100; P.inv = 2; P.kx = P.ky = 0; P.dashT = 0;
+  bullets = [];
+  enemies = enemies.filter(e => !e.summoned);
+  if (boss && boss.active && !boss.dead) { boss.hp = boss.maxHp; boss.x = boss.sx; boss.y = boss.sy; boss.st = 'idle'; boss.cycle = 0; }
+  state = 'play'; toast('Chiragh phir se jal utha...');
+}
+function damageEnemy(E, dmg, sx, sy) {
+  if (E.dead) return;
+  E.hp -= dmg; E.flash = .12; E.aggro = true;
+  const dx = E.x - sx, dy = E.y - sy, d = Math.hypot(dx, dy) || 1, kb = E.type === 'b' ? 90 : 250;
+  E.kx = dx / d * kb; E.ky = dy / d * kb;
+  sfx('hit'); burst(E.x, E.y, 6, '#c9b6ff');
+  if (E.hp <= 0) killEnemy(E);
+}
+function killEnemy(E) {
+  E.dead = true; burst(E.x, E.y, 18, '#6b3fa0', 160); burst(E.x, E.y, 8, '#ffffff', 90);
+  P.energy = Math.min(100, P.energy + 12);
+  if (Math.random() < .14) items.push({ type: 'heart', x: E.x, y: E.y, t: 0 });
+}
+function damageBoss(dmg) {
+  const B = boss;
+  if (!B || !B.active || B.dead || B.dying) return;
+  B.hp -= dmg; B.flash = .1; sfx('hit'); burst(B.x, B.y, 8, '#c9b6ff');
+  if (B.hp <= 0) { B.hp = 0; bossDefeated(); }
+}
+function bossDefeated() {
+  const B = boss;
+  bullets = bullets.filter(b => !b.enemy);
+  enemies.forEach(E => { if (E.summoned) { E.dead = true; burst(E.x, E.y, 10, '#6b3fa0'); } });
+  enemies = enemies.filter(e => !e.dead);
+  shake = 16; sfx('boss'); burst(B.x, B.y, 70, '#ffd166', 260); burst(B.x, B.y, 50, '#3a1a5c', 220);
+  if (B.type === 'saaya') {
+    B.dying = true;
+    say(FINAL, () => {
+      endKind = chosen === 'B' ? 'B' : 'A';
+      say(endKind === 'B' ? END_B : END_A, () => { state = 'end'; }, true);
+    });
+  } else {
+    B.dead = true;
+    items.push({ type: 'stone', x: B.x, y: B.y, t: 0 });
+    say(CH.bossDown, () => toast('Noor-Patthar gir gaya! Jaa kar uthao.', 3));
+  }
+}
+function chapterComplete() {
+  sfx('pick'); burst(P.x, P.y, 50, '#ffd166', 220);
+  say(CH.outro, () => say([UPGRADE], () => startChapter(chapterIdx + 1)));
+}
+function objective() {
+  if (!CH) return '';
+  if (shardsGot < shardsNeed) return `Roshni ke tukde jama karo  (${shardsGot}/${shardsNeed})`;
+  if (boss && !boss.triggered) return 'Khule hue darwaze se neeche jao';
+  if (boss && !boss.dead) return `Haraao: ${boss.name}`;
+  return 'Noor-Patthar uthao';
+}
+
+// ---------------------------------------------------------------- update
+function update(dt) {
+  time += dt;
+  shake = Math.max(0, shake - dt * 25);
+  bannerT = Math.max(0, bannerT - dt);
+  for (const t of toasts) t.t -= dt;
+  toasts = toasts.filter(t => t.t > 0);
+  if (parts) {
+    for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .92; p.vy *= .92; p.life -= dt; }
+    parts = parts.filter(p => p.life > 0);
+  }
+  if (state === 'play') updatePlay(dt);
+  else if (state === 'dialog') {
+    const L = dialog.lines[dialog.i], before = Math.floor(dialog.shown / 3);
+    dialog.shown = Math.min(L.text.length, dialog.shown + dt * 55);
+    if (Math.floor(dialog.shown / 3) !== before && dialog.shown < L.text.length) sfx('talk');
+  } else if (state === 'dead') {
+    deadT -= dt; if (deadT <= 0) respawn();
+  }
+  pressed.clear();
+}
+
+function updatePlay(dt) {
+  updatePlayer(dt);
+  updateEnemies(dt);
+  updateBoss(dt);
+  updateBullets(dt);
+  for (const it of items) {
+    it.t += dt;
+    if (dist(it, P) < 24) {
+      it.taken = true;
+      if (it.type === 'shard') {
+        shardsGot++; sfx('pick'); burst(it.x, it.y, 16, '#bff6ff');
+        toast(`Roshni ka tukda mila!  ${shardsGot}/${shardsNeed}`);
+        if (shardsGot === shardsNeed) openGate();
+      } else if (it.type === 'heart') {
+        if (P.hp >= stats.maxHp) { it.taken = false; continue; }
+        P.hp++; sfx('pick'); burst(it.x, it.y, 10, '#e63946'); toast('+1 Dil');
+      } else if (it.type === 'stone') {
+        chapterComplete();
+      }
+    }
+  }
+  items = items.filter(i => !i.taken);
+  for (const n of npcs) n.t += dt;
+  if (boss && !boss.triggered && gateOpen && state === 'play' && dist(P, boss) < 300) {
+    boss.triggered = true;
+    say(CH.bossIntro, () => { boss.active = true; sfx('boss'); shake = 12; });
+  }
+  // camera
+  cam.x += (P.x - VW / 2 - cam.x) * Math.min(1, dt * 8);
+  cam.y += (P.y - VH / 2 - cam.y) * Math.min(1, dt * 8);
+  clampCam();
+}
+function clampCam() {
+  cam.x = MW * TS <= VW ? (MW * TS - VW) / 2 : clamp(cam.x, 0, MW * TS - VW);
+  cam.y = MH * TS <= VH ? (MH * TS - VH) / 2 : clamp(cam.y, 0, MH * TS - VH);
+}
+
+function updatePlayer(dt) {
+  let ax = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + joy.x;
+  let ay = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0) + joy.y;
+  const m = Math.hypot(ax, ay);
+  if (m > 1) { ax /= m; ay /= m; }
+  if (m > .15) { const n = Math.hypot(ax, ay); P.fx = ax / n; P.fy = ay / n; }
+  P.inv -= dt; P.atkCd -= dt; P.atkT -= dt; P.dashCd -= dt;
+  let vx, vy;
+  if (P.dashT > 0) {
+    P.dashT -= dt; vx = P.dvx; vy = P.dvy;
+    parts.push({ x: P.x, y: P.y, vx: 0, vy: 0, life: .25, max: .25, color: '#4da3ff', s: 8 });
+  } else { vx = ax * 175; vy = ay * 175; }
+  vx += P.kx; vy += P.ky;
+  P.kx *= Math.max(0, 1 - 10 * dt); P.ky *= Math.max(0, 1 - 10 * dt);
+  moveEnt(P, vx * dt, vy * dt);
+
+  const nearLamp = lamps.some(l => l.lit && dist(l, P) < 170);
+  P.energy = Math.min(100, P.energy + dt * (nearLamp ? 35 : 7));
+
+  if (pressed.has('attack') && P.atkCd <= 0) {
+    P.atkCd = .3; P.atkT = .15; sfx('swing');
+    const range = 48 + (stats.light - 150) * .15, fa = Math.atan2(P.fy, P.fx);
+    for (const E of enemies) {
+      const dx = E.x - P.x, dy = E.y - P.y, dd = Math.hypot(dx, dy);
+      if (dd < range + E.r && (Math.abs(angDiff(Math.atan2(dy, dx), fa)) < 1.25 || dd < E.r + P.r + 6)) damageEnemy(E, stats.melee, P.x, P.y);
+    }
+    if (boss && boss.active) {
+      const dx = boss.x - P.x, dy = boss.y - P.y, dd = Math.hypot(dx, dy);
+      if (dd < range + boss.r && (Math.abs(angDiff(Math.atan2(dy, dx), fa)) < 1.25 || dd < boss.r + P.r + 6)) damageBoss(stats.melee);
+    }
+  }
+  if (pressed.has('blast')) {
+    if (P.energy >= stats.blastCost) {
+      P.energy -= stats.blastCost; sfx('blast');
+      bullets.push({ x: P.x + P.fx * 14, y: P.y + P.fy * 14, vx: P.fx * 440, vy: P.fy * 440, r: 7, life: 1.3, enemy: false, dmg: stats.blastDmg });
+    } else toast('Energy kam hai! Jalte lamp ke paas ruko.', 1.2);
+  }
+  if (pressed.has('dash') && P.dashCd <= 0) {
+    P.dashCd = .65; P.dashT = .16; P.inv = Math.max(P.inv, .22);
+    P.dvx = P.fx * 540; P.dvy = P.fy * 540; sfx('dash');
+  }
+  P.near = null; let bd = 1e9;
+  for (const l of lamps) if (!l.lit) { const d = dist(l, P); if (d < 48 && d < bd) { bd = d; P.near = l; } }
+  for (const n of npcs) { const d = dist(n, P); if (d < 62 && d < bd) { bd = d; P.near = n; } }
+  if (pressed.has('interact') && P.near) { if (P.near.type) talk(P.near); else lightLamp(P.near); }
+}
+
+function updateEnemies(dt) {
+  for (const E of enemies) {
+    if (E.dead) continue;
+    E.t += dt; E.flash -= dt; E.cd -= dt; E.stT -= dt;
+    const dx = P.x - E.x, dy = P.y - E.y, d = Math.hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
+    if (d < 300) E.aggro = true; else if (d > 560 && !E.summoned) E.aggro = false;
+    let mx = 0, my = 0;
+    if (E.aggro) {
+      if (E.type === 'c') {
+        const w = Math.sin(E.t * 5) * .5;
+        mx = (nx - ny * w) * E.spd; my = (ny + nx * w) * E.spd;
+      } else if (E.type === 'w') {
+        if (d < 170) { mx = -nx * E.spd; my = -ny * E.spd; }
+        else if (d > 250) { mx = nx * E.spd; my = ny * E.spd; }
+        else { mx = -ny * E.spd * .8; my = nx * E.spd * .8; }
+        if (E.cd <= 0 && d < 420) { E.cd = 2.1; shoot(E.x, E.y, Math.atan2(dy, dx), 175); sfx('shoot'); }
+      } else if (E.type === 'b') {
+        if (E.st === 'walk') {
+          mx = nx * E.spd; my = ny * E.spd;
+          if (E.cd <= 0 && d < 260) { E.st = 'tele'; E.stT = .55; }
+        } else if (E.st === 'tele') {
+          E.cx = nx; E.cy = ny;
+          if (E.stT <= 0) { E.st = 'charge'; E.stT = .55; }
+        } else if (E.st === 'charge') {
+          mx = E.cx * 340; my = E.cy * 340;
+          if (E.stT <= 0) { E.st = 'walk'; E.cd = 2.6; }
+        }
+      }
+    }
+    // jalte lamp saayon ko jalate hain
+    for (const l of lamps) if (l.lit) {
+      const ld = dist(l, E);
+      if (ld < 150) {
+        E.hp -= dt * 2.2; E.flash = .05;
+        mx += (E.x - l.x) / (ld || 1) * 70; my += (E.y - l.y) / (ld || 1) * 70;
+        if (Math.random() < dt * 8) burst(E.x, E.y, 1, '#ffcf5a', 40);
+        if (E.hp <= 0) { killEnemy(E); break; }
+      }
+    }
+    if (E.dead) continue;
+    moveEnt(E, (mx + E.kx) * dt, (my + E.ky) * dt);
+    E.kx *= Math.max(0, 1 - 8 * dt); E.ky *= Math.max(0, 1 - 8 * dt);
+    if (d < E.r + P.r) hurtPlayer(1, E.x, E.y);
+  }
+  for (let i = 0; i < enemies.length; i++) for (let j = i + 1; j < enemies.length; j++) {
+    const a = enemies[i], b = enemies[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, o = a.r + b.r - d;
+    if (o > 0) { moveEnt(a, -dx / d * o / 2, -dy / d * o / 2); moveEnt(b, dx / d * o / 2, dy / d * o / 2); }
+  }
+  enemies = enemies.filter(e => !e.dead);
+}
+
+function updateBoss(dt) {
+  const B = boss;
+  if (!B || !B.active || B.dead || B.dying) return;
+  B.t += dt; B.flash -= dt; B.stT -= dt;
+  const dx = P.x - B.x, dy = P.y - B.y, d = Math.hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
+  if (B.type === 'darban') bossDarban(B, dt, nx, ny);
+  else if (B.type === 'rani') bossRani(B, dt, nx, ny, d);
+  else bossSaaya(B, dt, nx, ny);
+  if (d < B.r + P.r) hurtPlayer(1, B.x, B.y);
+}
+function doCharge(B, dt, sp, onEnd) {
+  const bx = B.x, by = B.y;
+  moveEnt(B, B.cx * sp * dt, B.cy * sp * dt);
+  if (Math.random() < .5) parts.push({ x: B.x, y: B.y, vx: 0, vy: 0, life: .3, max: .3, color: '#3a1020', s: 14 });
+  const blocked = Math.hypot(B.x - bx, B.y - by) < sp * dt * .4;
+  if (blocked || B.stT <= 0) { if (blocked) { shake = 10; sfx('hit'); } onEnd(); }
+}
+function bossDarban(B, dt, nx, ny) {
+  const rage = B.hp < B.maxHp * .5;
+  if (B.st === 'idle') { B.st = 'chase'; B.stT = 1.5; }
+  if (B.st === 'chase') {
+    const s = rage ? 95 : 70; moveEnt(B, nx * s * dt, ny * s * dt);
+    if (B.stT <= 0) { B.st = 'tele'; B.stT = rage ? .5 : .7; }
+  } else if (B.st === 'tele') {
+    if (B.stT > .15) { B.cx = nx; B.cy = ny; }
+    if (B.stT <= 0) { B.st = 'charge'; B.stT = .75; sfx('dash'); }
+  } else if (B.st === 'charge') {
+    doCharge(B, dt, rage ? 470 : 390, () => {
+      if (rage) ring(B.x, B.y, 12, 160, B.t);
+      B.cycle++; if (B.cycle % 3 === 0) summon('c', 2, B);
+      B.st = 'chase'; B.stT = rage ? 1.5 : 2.1;
+    });
+  }
+}
+function teleport(B) {
+  burst(B.x, B.y, 20, '#9d4edd');
+  for (let k = 0; k < 40; k++) {
+    const a = Math.random() * 6.283, r = rnd(60, 230), ox = B.x, oy = B.y;
+    B.x = B.sx + Math.cos(a) * r; B.y = B.sy + Math.sin(a) * r;
+    if (!hitsWall(B) && dist(B, P) > 150) break;
+    B.x = ox; B.y = oy;
+  }
+  burst(B.x, B.y, 20, '#9d4edd');
+}
+function bossRani(B, dt, nx, ny, d) {
+  const rage = B.hp < B.maxHp * .5;
+  if (B.st === 'idle') { B.st = 'float'; B.stT = 1.2; }
+  if (B.st === 'float') {
+    let mx = -ny * 90, my = nx * 90;
+    if (d < 150) { mx -= nx * 80; my -= ny * 80; } else if (d > 260) { mx += nx * 80; my += ny * 80; }
+    moveEnt(B, mx * dt, my * dt);
+    if (B.stT <= 0) {
+      B.cycle++;
+      const pat = B.cycle % 3;
+      if (pat === 1) { ring(B.x, B.y, rage ? 18 : 12, 150, B.t); B.stT = rage ? 1.1 : 1.5; }
+      else if (pat === 2) { B.st = 'volley'; B.n = rage ? 4 : 3; B.stT = 0; }
+      else { teleport(B); if (rage && enemies.length < 4) summon('w', 1, B); B.stT = .9; }
+    }
+  } else if (B.st === 'volley') {
+    if (B.stT <= 0) {
+      aimed(B.x, B.y, nx, ny, rage ? 5 : 3, .5, 210);
+      B.n--; B.stT = .38;
+      if (B.n <= 0) { B.st = 'float'; B.stT = 1.2; }
+    }
+  }
+}
+function bossSaaya(B, dt, nx, ny) {
+  const f = B.hp / B.maxHp, ph = f > .6 ? 1 : f > .25 ? 2 : 3;
+  if (B.st === 'idle') { B.st = 'rest'; B.stT = 1; }
+  if (B.st === 'rest') {
+    moveEnt(B, nx * 45 * dt, ny * 45 * dt);
+    if (B.stT <= 0) {
+      const list = ph === 1 ? ['spiral', 'shotgun', 'summon'] : ['spiral', 'shotgun', 'tele', 'summon'];
+      B.st = list[B.cycle++ % list.length]; B.n = 3; B.sub = 0;
+      B.stT = B.st === 'spiral' ? 3 : B.st === 'tele' ? .7 : 0;
+    }
+  } else if (B.st === 'spiral') {
+    B.sub -= dt;
+    if (B.sub <= 0) {
+      B.sub = ph === 3 ? .09 : .12;
+      const arms = ph === 3 ? 4 : ph === 2 ? 3 : 2;
+      for (let i = 0; i < arms; i++) shoot(B.x, B.y, B.ang + i * 6.283 / arms, 135);
+      B.ang += .27;
+    }
+    if (B.stT <= 0) { B.st = 'rest'; B.stT = 1; }
+  } else if (B.st === 'shotgun') {
+    if (B.stT <= 0) {
+      aimed(B.x, B.y, nx, ny, ph === 1 ? 6 : 8, .9, 190);
+      B.n--; B.stT = .5;
+      if (B.n <= 0) { B.st = 'rest'; B.stT = 1; }
+    }
+  } else if (B.st === 'summon') {
+    summon('c', ph === 1 ? 2 : 3, B); if (ph === 3) summon('w', 1, B);
+    B.st = 'rest'; B.stT = 1.2;
+  } else if (B.st === 'tele') {
+    if (B.stT > .15) { B.cx = nx; B.cy = ny; }
+    if (B.stT <= 0) { B.st = 'charge'; B.stT = .8; sfx('dash'); }
+  } else if (B.st === 'charge') {
+    doCharge(B, dt, 430, () => { ring(B.x, B.y, 14, 150, B.t); B.st = 'rest'; B.stT = 1; });
+  }
+}
+
+function updateBullets(dt) {
+  for (const b of bullets) {
+    b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
+    if (b.life <= 0) { b.dead = true; continue; }
+    if (solidAt(b.x, b.y)) { b.dead = true; burst(b.x, b.y, 4, b.enemy ? '#b06cff' : '#ffd166', 60); continue; }
+    if (b.enemy) {
+      if (Math.hypot(b.x - P.x, b.y - P.y) < b.r + P.r - 3 && P.inv <= 0) { hurtPlayer(1, b.x - b.vx, b.y - b.vy); b.dead = true; }
+    } else {
+      for (const E of enemies) if (!E.dead && Math.hypot(b.x - E.x, b.y - E.y) < b.r + E.r) { damageEnemy(E, b.dmg, b.x - b.vx, b.y - b.vy); b.dead = true; break; }
+      if (!b.dead && boss && boss.active && !boss.dead && Math.hypot(b.x - boss.x, b.y - boss.y) < b.r + boss.r) { damageBoss(b.dmg); b.dead = true; }
+      if (b.dead) burst(b.x, b.y, 8, '#ffd166', 100);
+    }
+  }
+  bullets = bullets.filter(b => !b.dead);
+  enemies = enemies.filter(e => !e.dead);
+}
+
+// ---------------------------------------------------------------- drawing helpers
+function circle(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill(); }
+function rr(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+}
+function heartPath(x, y, s) {
+  ctx.beginPath(); ctx.moveTo(x, y + s * .3);
+  ctx.bezierCurveTo(x, y, x - s * .5, y, x - s * .5, y + s * .3);
+  ctx.bezierCurveTo(x - s * .5, y + s * .6, x, y + s * .8, x, y + s);
+  ctx.bezierCurveTo(x, y + s * .8, x + s * .5, y + s * .6, x + s * .5, y + s * .3);
+  ctx.bezierCurveTo(x + s * .5, y, x, y, x, y + s * .3); ctx.closePath();
+}
+function wrap(text, maxW) {
+  const words = text.split(' '), lines = []; let cur = '';
+  for (const w of words) {
+    const t = cur ? cur + ' ' + w : w;
+    if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t;
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+function button(x, y, w, h, label, fn, hot) {
+  ui.push({ x, y, w, h, fn });
+  ctx.fillStyle = 'rgba(10,10,22,.92)'; rr(x, y, w, h, 10); ctx.fill();
+  ctx.fillStyle = hot ? 'rgba(255,209,102,.22)' : 'rgba(255,255,255,.07)';
+  rr(x, y, w, h, 10); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,209,102,.7)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#ffe6a8'; ctx.font = '600 19px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, x + w / 2, y + h / 2 + 1);
+  ctx.textBaseline = 'alphabetic';
+}
+
+// ---------------------------------------------------------------- world drawing
+function drawTiles() {
+  const pal = CH.pal;
+  const x0 = Math.max(0, Math.floor(cam.x / TS) - 1), x1 = Math.min(MW - 1, Math.floor((cam.x + VW) / TS) + 1);
+  const y0 = Math.max(0, Math.floor(cam.y / TS) - 1), y1 = Math.min(MH - 1, Math.floor((cam.y + VH) / TS) + 1);
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const t = grid[y][x], px = x * TS, py = y * TS, h = hash(x, y);
+    if (t === 1) {
+      ctx.fillStyle = pal.wall; ctx.fillRect(px, py, TS, TS);
+      if (y + 1 < MH && grid[y + 1][x] !== 1) { ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(px, py + TS - 8, TS, 8); }
+      if (y > 0 && grid[y - 1][x] !== 1) { ctx.fillStyle = pal.wallTop; ctx.fillRect(px, py, TS, 6); }
+      ctx.fillStyle = pal.line;
+      ctx.fillRect(px, py + 15, TS, 2);
+      ctx.fillRect(px + (y % 2 ? 8 : 22), py + 6, 2, 9); ctx.fillRect(px + (y % 2 ? 22 : 8), py + 17, 2, 9);
+      continue;
+    }
+    ctx.fillStyle = h > .5 ? pal.floor : pal.floor2; ctx.fillRect(px, py, TS, TS);
+    if (h > .9) { ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(px + h * 20, py + (1 - h) * 200 % 24, 4, 3); }
+    if (t === 2) {
+      ctx.fillStyle = '#3b2a1a'; ctx.fillRect(px + 13, py + 16, 6, 14);
+      ctx.fillStyle = h > .5 ? '#1e4a2a' : '#1a4226'; circle(px + 16, py + 13, 15);
+      ctx.fillStyle = 'rgba(120,200,120,.12)'; circle(px + 12, py + 9, 7);
+    } else if (t === 3) {
+      ctx.fillStyle = pal.water || '#14304d'; ctx.fillRect(px, py, TS, TS);
+      ctx.strokeStyle = 'rgba(140,190,255,.25)'; ctx.lineWidth = 1.5; ctx.beginPath();
+      const o = Math.sin(time * 2 + x * .7 + y) * 4;
+      ctx.moveTo(px + 4, py + 12 + o); ctx.quadraticCurveTo(px + 16, py + 6 + o, px + 28, py + 12 + o); ctx.stroke();
+    } else if (t === 4) {
+      if (!gateOpen) {
+        ctx.fillStyle = '#1a1a1f'; ctx.fillRect(px, py + 4, TS, TS - 8);
+        ctx.fillStyle = '#6d6a75'; for (let i = 0; i < 4; i++) ctx.fillRect(px + 3 + i * 8, py + 2, 4, TS - 4);
+        ctx.fillStyle = '#ffd166'; ctx.fillRect(px + 12, py + 13, 8, 6);
+      } else {
+        ctx.fillStyle = 'rgba(255,209,102,.12)'; ctx.fillRect(px, py, TS, TS);
+      }
+    }
+  }
+}
+function drawLamps() {
+  for (const l of lamps) {
+    const x = l.x, y = l.y;
+    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(x, y + 15, 9, 3, 0, 0, 6.283); ctx.fill();
+    ctx.fillStyle = '#2b2118'; ctx.fillRect(x - 3, y - 6, 6, 20); ctx.fillRect(x - 7, y + 12, 14, 4);
+    ctx.fillStyle = '#3a2e22'; ctx.fillRect(x - 8, y - 22, 16, 16);
+    ctx.fillStyle = l.lit ? '#ffcf5a' : '#45454f'; ctx.fillRect(x - 6, y - 20, 12, 12);
+    if (l.lit) { ctx.fillStyle = '#fff3c4'; circle(x, y - 14 + Math.sin(time * 12) * .8, 3); }
+    ctx.fillStyle = '#2b2118'; ctx.fillRect(x - 9, y - 24, 18, 3);
+  }
+}
+function drawItems() {
+  for (const it of items) {
+    const b = Math.sin(it.t * 3) * 3;
+    if (it.type === 'shard') {
+      ctx.save(); ctx.translate(it.x, it.y + b); ctx.scale(Math.cos(it.t * 2.5), 1);
+      ctx.fillStyle = '#bff6ff'; ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(7, 0); ctx.lineTo(0, 11); ctx.lineTo(-7, 0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillRect(-1.5, -6, 3, 8); ctx.restore();
+    } else if (it.type === 'heart') {
+      ctx.fillStyle = '#e63946'; heartPath(it.x, it.y - 8 + b, 16); ctx.fill();
+    } else if (it.type === 'stone') {
+      const s = 14 + Math.sin(time * 4) * 2;
+      ctx.fillStyle = 'rgba(255,209,102,.3)'; circle(it.x, it.y + b, s + 10);
+      ctx.fillStyle = '#ffd166'; ctx.beginPath();
+      for (let i = 0; i < 8; i++) { const a = i * .785 + time; ctx.lineTo(it.x + Math.cos(a) * s, it.y + b + Math.sin(a) * s); }
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#fff8e0'; circle(it.x, it.y + b, 5);
+    }
+  }
+}
+function drawNPCs() {
+  for (const n of npcs) {
+    if (n.type === 'gul') {
+      const x = n.x, y = n.y;
+      ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(x, y + 12, 12, 4, 0, 0, 6.283); ctx.fill();
+      ctx.fillStyle = '#5a2a1a'; ctx.fillRect(x + 14, y + 2, 14, 10);
+      ctx.fillStyle = '#ff7b3a'; circle(x + 21, y + 1, 3 + Math.sin(time * 9));
+      ctx.fillStyle = '#9a9aa5'; ctx.fillRect(x + 16, y - 9, 10, 8);
+      ctx.fillStyle = '#8e2c48'; circle(x, y + 2, 12);
+      ctx.fillStyle = '#d9a066'; circle(x, y - 7, 7);
+      ctx.fillStyle = '#b5385d'; ctx.beginPath(); ctx.arc(x, y - 8, 9, Math.PI, 0); ctx.fill();
+    }
+  }
+}
+function drawPlayer() {
+  if (state === 'dead') return;
+  if (P.inv > 0 && P.dashT <= 0 && Math.floor(time * 18) % 2) return;
+  const x = P.x, y = P.y;
+  ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.ellipse(x, y + 11, 11, 4, 0, 0, 6.283); ctx.fill();
+  ctx.fillStyle = '#1d3f8f'; circle(x, y + 3, 12);
+  ctx.fillStyle = '#2b59c3'; circle(x, y + 1, 10);
+  ctx.fillStyle = '#2a1a10'; circle(x - P.fx * 2, y - 8 - P.fy, 7);
+  ctx.fillStyle = '#e0ac69'; circle(x + P.fx * 2, y - 7 + P.fy * 2, 6);
+  ctx.fillStyle = '#f2f2f2'; ctx.fillRect(x - 8, y - 1, 16, 3);
+  const lx = x + P.fx * 15 - P.fy * 5, ly = y + P.fy * 10 + 4 + P.fx * 2;
+  ctx.fillStyle = '#7a5a20'; ctx.fillRect(lx - 4, ly - 7, 8, 2);
+  ctx.fillStyle = 'rgba(255,209,102,.35)'; circle(lx, ly, 9);
+  ctx.fillStyle = '#ffd166'; circle(lx, ly, 4.5);
+  if (P.atkT > 0) {
+    const a = Math.atan2(P.fy, P.fx), r = 40 + (stats.light - 150) * .15;
+    ctx.strokeStyle = `rgba(255,236,170,${P.atkT / .15})`; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.arc(x, y, r, a - 1.1, a + 1.1); ctx.stroke();
+  }
+}
+function drawEnemyBody(E) {
+  const x = E.x, y = E.y, r = E.r, fl = E.flash > 0;
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(x, y + r * .9, r, r * .35, 0, 0, 6.283); ctx.fill();
+  if (E.type === 'c') {
+    ctx.fillStyle = fl ? '#fff' : '#0d0b14'; circle(x, y, r);
+    for (let i = 0; i < 7; i++) { const a = i / 7 * 6.283 + E.t * 2; circle(x + Math.cos(a) * r * .95, y + Math.sin(a) * r * .95, 4 + Math.sin(E.t * 8 + i) * 1.5); }
+  } else if (E.type === 'w') {
+    const fy = Math.sin(E.t * 3) * 3;
+    ctx.fillStyle = fl ? '#fff' : '#17112a';
+    ctx.beginPath(); ctx.arc(x, y - 4 + fy, r * .85, Math.PI, 0);
+    ctx.lineTo(x + r, y + r + fy);
+    for (let i = 0; i <= 4; i++) ctx.lineTo(x + r - i * r / 2, y + r + fy + (i % 2 ? -5 : 0) + Math.sin(E.t * 6 + i) * 2);
+    ctx.closePath(); ctx.fill();
+  } else if (E.type === 'b') {
+    ctx.fillStyle = fl ? '#fff' : '#150c0c'; circle(x, y, r);
+    ctx.beginPath(); ctx.moveTo(x - r * .7, y - r * .5); ctx.lineTo(x - r * .9, y - r * 1.4); ctx.lineTo(x - r * .3, y - r * .8); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x + r * .7, y - r * .5); ctx.lineTo(x + r * .9, y - r * 1.4); ctx.lineTo(x + r * .3, y - r * .8); ctx.fill();
+  }
+}
+function drawBossBody() {
+  const B = boss; if (!B || B.dead) return;
+  const x = B.x, y = B.y, r = B.r, fl = B.flash > 0;
+  ctx.globalAlpha = B.dying ? .6 : 1;
+  ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.ellipse(x, y + r * .9, r, r * .35, 0, 0, 6.283); ctx.fill();
+  if (B.type === 'darban') {
+    ctx.fillStyle = fl ? '#fff' : '#1c1010'; circle(x, y, r);
+    ctx.fillStyle = fl ? '#fff' : '#2a1616';
+    for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + (i - 2) * .38; ctx.beginPath(); ctx.moveTo(x + Math.cos(a - .15) * r * .9, y + Math.sin(a - .15) * r * .9); ctx.lineTo(x + Math.cos(a) * r * 1.55, y + Math.sin(a) * r * 1.55); ctx.lineTo(x + Math.cos(a + .15) * r * .9, y + Math.sin(a + .15) * r * .9); ctx.fill(); }
+    ctx.strokeStyle = 'rgba(200,40,40,.6)'; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(x - r * .5, y + r * .2); ctx.lineTo(x - r * .1, y + r * .5); ctx.lineTo(x + r * .3, y + r * .1); ctx.stroke();
+  } else if (B.type === 'rani') {
+    const fy = Math.sin(B.t * 2) * 4;
+    ctx.fillStyle = fl ? '#fff' : '#1b1030';
+    ctx.beginPath(); ctx.arc(x, y - 6 + fy, r * .8, Math.PI, 0);
+    ctx.lineTo(x + r * 1.2, y + r * 1.3 + fy);
+    for (let i = 0; i <= 6; i++) ctx.lineTo(x + r * 1.2 - i * r * .4, y + r * 1.3 + fy + Math.sin(B.t * 5 + i) * 6);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#9d4edd';
+    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(x - 10 + i * 10 - 4, y - r * .7 + fy); ctx.lineTo(x - 10 + i * 10, y - r * 1.25 + fy); ctx.lineTo(x - 10 + i * 10 + 4, y - r * .7 + fy); ctx.fill(); }
+  } else {
+    for (let i = 0; i < 9; i++) {
+      const a = i / 9 * 6.283 + B.t * .8, rr2 = r * (.9 + Math.sin(B.t * 3 + i) * .2);
+      ctx.fillStyle = fl ? '#fff' : (i % 2 ? '#0a0812' : '#160f26');
+      circle(x + Math.cos(a) * r * .45, y + Math.sin(a) * r * .45, rr2 * .7);
+    }
+    ctx.strokeStyle = 'rgba(30,15,50,.9)'; ctx.lineWidth = 5;
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * 6.283 + B.t * .5; ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      ctx.quadraticCurveTo(x + Math.cos(a + .5) * r * 1.8, y + Math.sin(a + .5) * r * 1.8, x + Math.cos(a + Math.sin(B.t + i)) * r * 2.2, y + Math.sin(a + Math.sin(B.t + i)) * r * 2.2); ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+function drawEyes(x, y, r, col, size, look) {
+  const dx = P.x - x, dy = P.y - y, d = Math.hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
+  const ex = x + nx * r * .3 * look, ey = y - r * .15 + ny * r * .2 * look;
+  for (const s of [-1, 1]) {
+    const px = ex + s * r * .35, py = ey;
+    ctx.fillStyle = col.replace('1)', '.25)'); circle(px, py, size * 2.2);
+    ctx.fillStyle = col; circle(px, py, size);
+  }
+}
+function drawGlowLayer() {
+  for (const E of enemies) {
+    const col = E.type === 'c' ? 'rgba(255,60,60,1)' : E.type === 'w' ? 'rgba(200,120,255,1)' : 'rgba(255,150,40,1)';
+    const fy = E.type === 'w' ? Math.sin(E.t * 3) * 3 - 4 : 0;
+    drawEyes(E.x, E.y + fy, E.r, col, E.type === 'b' ? 3 : 2.3, 1);
+    if (E.hp < E.maxHp) {
+      ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(E.x - 14, E.y - E.r - 12, 28, 4);
+      ctx.fillStyle = '#c77dff'; ctx.fillRect(E.x - 14, E.y - E.r - 12, 28 * Math.max(0, E.hp / E.maxHp), 4);
+    }
+    if (E.type === 'b' && E.st === 'tele') {
+      ctx.strokeStyle = `rgba(255,80,40,${.4 + .4 * Math.sin(time * 30)})`; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(E.x, E.y); ctx.lineTo(E.x + E.cx * 180, E.y + E.cy * 180); ctx.stroke();
+    }
+  }
+  const B = boss;
+  if (B && !B.dead) {
+    const col = B.type === 'darban' ? 'rgba(255,50,30,1)' : B.type === 'rani' ? 'rgba(220,140,255,1)' : 'rgba(255,255,255,1)';
+    const fy = B.type === 'rani' ? Math.sin(B.t * 2) * 4 - 6 : 0;
+    drawEyes(B.x, B.y + fy, B.r, col, B.type === 'saaya' ? 4.5 : 3.5, 1);
+    if (B.st === 'tele' && B.active) {
+      ctx.strokeStyle = `rgba(255,60,60,${.4 + .4 * Math.sin(time * 30)})`; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.moveTo(B.x, B.y); ctx.lineTo(B.x + B.cx * 400, B.y + B.cy * 400); ctx.stroke();
+    }
+  }
+  for (const b of bullets) if (b.enemy) {
+    ctx.fillStyle = 'rgba(170,60,255,.35)'; circle(b.x, b.y, b.r * 2);
+    ctx.fillStyle = '#e6c2ff'; circle(b.x, b.y, b.r * .8);
+  }
+  for (const n of npcs) {
+    if (n.type === 'tara') {
+      const x = n.x + Math.sin(n.t * 1.7) * 8, y = n.y + Math.sin(n.t * 2.3) * 6;
+      ctx.strokeStyle = 'rgba(220,255,200,.5)'; ctx.lineWidth = 1.5;
+      const w = Math.sin(n.t * 30) * 4;
+      ctx.beginPath(); ctx.ellipse(x - 5, y - 3, 5, 2 + w * .3, -.5, 0, 6.283); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(x + 5, y - 3, 5, 2 - w * .3, .5, 0, 6.283); ctx.stroke();
+      ctx.fillStyle = 'rgba(184,245,90,.35)'; circle(x, y, 12);
+      ctx.fillStyle = '#e8ffb0'; circle(x, y, 4);
+    }
+    if (!npcTalked) {
+      ctx.fillStyle = '#ffd166'; ctx.font = 'bold 22px system-ui'; ctx.textAlign = 'center';
+      ctx.fillText('!', n.x, n.y - 26 + Math.sin(time * 5) * 3);
+    }
+  }
+  if (P.near && state === 'play') {
+    const t = P.near.type ? 'Baat karo' : 'Lamp jalao', x = P.near.x, y = P.near.y - 44;
+    ctx.font = '600 14px system-ui'; ctx.textAlign = 'center';
+    const w = ctx.measureText(t).width + 40;
+    ctx.fillStyle = 'rgba(0,0,0,.7)'; rr(x - w / 2, y - 16, w, 24, 6); ctx.fill();
+    ctx.fillStyle = '#ffd166'; ctx.fillRect(x - w / 2 + 6, y - 12, 18, 16);
+    ctx.fillStyle = '#000'; ctx.fillText('E', x - w / 2 + 15, y + 1);
+    ctx.fillStyle = '#fff'; ctx.fillText(t, x + 10, y + 1);
+  }
+}
+function drawDarkness(sx, sy) {
+  const lights = [];
+  const flick = 1 + Math.sin(time * 13) * .02 + Math.sin(time * 7.3) * .025;
+  let pr = stats.light * flick;
+  if (boss && boss.type === 'saaya' && boss.active && boss.hp < boss.maxHp * .25 && !boss.dying) pr *= .75;
+  if (state !== 'dead') lights.push([P.x, P.y, pr]);
+  for (const l of lamps) lights.push([l.x, l.y - 10, l.lit ? 175 + Math.sin(time * 9 + l.x) * 4 : 26]);
+  for (const it of items) lights.push([it.x, it.y, it.type === 'stone' ? 150 : it.type === 'shard' ? 62 : 34]);
+  for (const b of bullets) if (!b.enemy) lights.push([b.x, b.y, 80]);
+  for (const n of npcs) lights.push([n.x, n.y, n.type === 'tara' ? 80 : 55]);
+  if (P.atkT > 0) lights.push([P.x + P.fx * 34, P.y + P.fy * 34, 90]);
+  if (boss && !boss.dead && boss.active) lights.push([boss.x, boss.y, boss.r * 2.6]);
+  dctx.globalCompositeOperation = 'source-over';
+  dctx.clearRect(0, 0, VW, VH);
+  dctx.fillStyle = `rgba(3,3,10,${CH.dark})`; dctx.fillRect(0, 0, VW, VH);
+  dctx.globalCompositeOperation = 'destination-out';
+  for (const [wx, wy, r] of lights) {
+    const x = wx - cam.x + sx, y = wy - cam.y + sy;
+    if (x < -r || y < -r || x > VW + r || y > VH + r) continue;
+    const g = dctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(.55, 'rgba(0,0,0,.8)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    dctx.fillStyle = g; dctx.beginPath(); dctx.arc(x, y, r, 0, 6.283); dctx.fill();
+  }
+  ctx.drawImage(dark, 0, 0);
+  ctx.globalCompositeOperation = 'lighter';
+  const warm = (x, y, r, a) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(255,170,60,${a})`); g.addColorStop(1, 'rgba(255,170,60,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+  };
+  if (state !== 'dead') warm(P.x - cam.x + sx, P.y - cam.y + sy, pr * .8, .1);
+  for (const l of lamps) if (l.lit) warm(l.x - cam.x + sx, l.y - 10 - cam.y + sy, 130, .12);
+  ctx.globalCompositeOperation = 'source-over';
+  const v = ctx.createRadialGradient(VW / 2, VH / 2, VH * .35, VW / 2, VH / 2, VW * .65);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)');
+  ctx.fillStyle = v; ctx.fillRect(0, 0, VW, VH);
+}
+function drawWorld() {
+  const sx = (Math.random() - .5) * shake, sy = (Math.random() - .5) * shake;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VW, VH);
+  ctx.save(); ctx.translate(Math.round(-cam.x + sx), Math.round(-cam.y + sy));
+  drawTiles(); drawLamps(); drawItems(); drawNPCs();
+  for (const E of enemies) drawEnemyBody(E);
+  drawBossBody(); drawPlayer();
+  for (const b of bullets) if (!b.enemy) {
+    ctx.fillStyle = 'rgba(255,209,102,.4)'; circle(b.x, b.y, b.r * 2);
+    ctx.fillStyle = '#fff6d5'; circle(b.x, b.y, b.r);
+  }
+  for (const p of parts) { ctx.globalAlpha = Math.max(0, p.life / p.max); ctx.fillStyle = p.color; ctx.fillRect(p.x - p.s / 2, p.y - p.s / 2, p.s, p.s); }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+  drawDarkness(sx, sy);
+  ctx.save(); ctx.translate(Math.round(-cam.x + sx), Math.round(-cam.y + sy));
+  drawGlowLayer();
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- HUD & screens
+function drawHUD() {
+  ctx.textAlign = 'left';
+  for (let i = 0; i < stats.maxHp; i++) {
+    ctx.fillStyle = i < P.hp ? '#e63946' : 'rgba(255,255,255,.15)';
+    heartPath(touchMode ? 76 + i * 28 : 30 + i * 28, 14, 22); ctx.fill();
+  }
+  const hx = touchMode ? 64 : 18;
+  ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(hx, 44, 150, 9);
+  ctx.fillStyle = P.energy >= stats.blastCost ? '#ffd166' : '#8a7440'; ctx.fillRect(hx, 44, 150 * P.energy / 100, 9);
+  ctx.fillStyle = '#bff6ff'; ctx.font = 'bold 16px system-ui'; ctx.fillText(`✦ ${shardsGot}/${shardsNeed}`, hx, 76);
+  ctx.textAlign = 'right'; ctx.font = '15px system-ui'; ctx.fillStyle = 'rgba(255,255,255,.8)';
+  ctx.fillText(objective(), VW - 18, 28);
+  ctx.font = '12px system-ui'; ctx.fillStyle = 'rgba(255,255,255,.4)'; ctx.fillText(CH.name, VW - 18, 46);
+  if (boss && boss.active && !boss.dead) {
+    const w = 440, x = VW / 2 - w / 2, y = VH - 34;
+    ctx.textAlign = 'center'; ctx.font = 'bold 16px Georgia, serif'; ctx.fillStyle = '#f1d4ff';
+    ctx.fillText(boss.name, VW / 2, y - 8);
+    ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(x - 2, y - 2, w + 4, 16);
+    ctx.fillStyle = '#7b2cbf'; ctx.fillRect(x, y, w * boss.hp / boss.maxHp, 12);
+    ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(x, y, w * boss.hp / boss.maxHp, 4);
+  }
+  ctx.textAlign = 'center';
+  toasts.forEach((t, i) => {
+    ctx.globalAlpha = Math.min(1, t.t * 2);
+    ctx.font = '600 17px system-ui'; const w = ctx.measureText(t.text).width + 30;
+    ctx.fillStyle = 'rgba(0,0,0,.65)'; rr(VW / 2 - w / 2, 92 + i * 36, w, 30, 8); ctx.fill();
+    ctx.fillStyle = '#ffe6a8'; ctx.fillText(t.text, VW / 2, 113 + i * 36);
+  });
+  ctx.globalAlpha = 1;
+  if (bannerT > 0 && state === 'play') {
+    ctx.globalAlpha = Math.min(1, bannerT, (4 - bannerT) * 2);
+    ctx.font = 'bold 42px Georgia, serif'; ctx.fillStyle = '#ffd166'; ctx.fillText(CH.name, VW / 2, VH * .32);
+    ctx.globalAlpha = 1;
+  }
+  if (joy.active) {
+    ctx.fillStyle = 'rgba(255,255,255,.1)'; circle(joy.bx, joy.by, 55);
+    ctx.fillStyle = 'rgba(255,220,140,.35)'; circle(joy.kx, joy.ky, 24);
+  }
+}
+const STARS = Array.from({ length: 130 }, () => [Math.random() * VW, Math.random() * VH * .7, Math.random() * 1.6 + .3, Math.random() * 6]);
+const CITY = (() => { const a = []; let x = -10; while (x < VW) { const w = rnd(30, 75), h = rnd(70, 190); a.push([x, h, w, Math.random() < .35]); x += w - 3; } return a; })();
+function drawNight(stars = true, smoke = true) {
+  const g = ctx.createLinearGradient(0, 0, 0, VH);
+  g.addColorStop(0, '#04050d'); g.addColorStop(1, '#161029');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH);
+  if (stars) for (const s of STARS) { ctx.globalAlpha = .35 + .35 * Math.sin(time * 2 + s[3]); ctx.fillStyle = '#fff'; ctx.fillRect(s[0], s[1], s[2], s[2]); }
+  ctx.globalAlpha = 1;
+  if (smoke) for (let i = 0; i < 16; i++) {
+    const p = (time * .12 + i / 16) % 1;
+    ctx.fillStyle = `rgba(45,12,70,${.55 * (1 - p)})`;
+    circle(VW / 2 + Math.sin(p * 6 + i) * 40 * p, VH - 60 - p * 400, 20 + p * 70);
+  }
+  ctx.fillStyle = '#06060b';
+  for (const b of CITY) {
+    ctx.fillRect(b[0], VH - b[1], b[2], b[1]);
+    if (b[3]) { ctx.beginPath(); ctx.arc(b[0] + b[2] / 2, VH - b[1], b[2] / 2, Math.PI, 0); ctx.fill(); ctx.fillRect(b[0] + b[2] / 2 - 1, VH - b[1] - b[2] / 2 - 14, 2, 14); }
+  }
+  ctx.fillStyle = '#0c0a14'; ctx.fillRect(VW / 2 - 50, VH - 50, 100, 50);
+  ctx.fillStyle = '#1a1526'; ctx.fillRect(VW / 2 - 56, VH - 56, 112, 10);
+}
+function drawTitle() {
+  drawNight();
+  const lx = VW / 2, ly = 330;
+  const g = ctx.createRadialGradient(lx, ly, 0, lx, ly, 130);
+  g.addColorStop(0, 'rgba(255,190,80,.45)'); g.addColorStop(1, 'rgba(255,190,80,0)');
+  ctx.fillStyle = g; circle(lx, ly, 130);
+  ctx.fillStyle = '#ffd166'; circle(lx, ly + Math.sin(time * 2) * 3, 10);
+  ctx.fillStyle = '#fff6d5'; circle(lx, ly - 3 + Math.sin(time * 2) * 3, 4);
+  ctx.textAlign = 'center';
+  ctx.shadowColor = 'rgba(255,190,80,.8)'; ctx.shadowBlur = 25;
+  ctx.font = 'bold 88px Georgia, serif'; ctx.fillStyle = '#ffd166'; ctx.fillText('CHIRAGH', VW / 2, 150);
+  ctx.shadowBlur = 0;
+  ctx.font = 'italic 26px Georgia, serif'; ctx.fillStyle = '#e9d8a6'; ctx.fillText('Noor Nagar ki Aakhri Roshni', VW / 2, 192);
+  const s = loadSave();
+  button(VW / 2 - 150, 380, 300, 48, '1.  Nayi Kahani', startNew, true);
+  if (s && s.ch > 0) button(VW / 2 - 150, 438, 300, 48, `2.  Jaari Rakhein (Baab ${s.ch + 1})`, continueGame);
+  ctx.font = '14px system-ui'; ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.textAlign = 'center';
+  ctx.fillText('Computer: WASD/Arrows chalna · SPACE hamla · K blast · SHIFT dash · E baat    |    Mobile: tap kar ke khelein', VW / 2, VH - 14);
+}
+function drawDialog() {
+  const L = dialog.lines[dialog.i];
+  const bx = 30, by = VH - 165, bw = VW - 60, bh = 145;
+  ctx.fillStyle = 'rgba(8,8,18,.94)'; rr(bx, by, bw, bh, 12); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,209,102,.55)'; ctx.lineWidth = 2; ctx.stroke();
+  let tx = bx + 26, ty = by + 44;
+  if (L.spk) {
+    const col = SPK[L.spk] || '#ccc';
+    ctx.fillStyle = col; circle(bx + 66, by + 72, 44);
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; circle(bx + 66, by + 72, 38);
+    ctx.fillStyle = col; ctx.font = 'bold 40px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(L.spk[0], bx + 66, by + 86);
+    tx = bx + 130; ctx.textAlign = 'left'; ctx.font = 'bold 20px system-ui'; ctx.fillText(L.spk, tx, by + 32);
+    ty = by + 64;
+  }
+  ctx.textAlign = 'left';
+  ctx.font = L.spk ? '19px system-ui' : 'italic 21px Georgia, serif';
+  ctx.fillStyle = '#f1ead8';
+  const lines = wrap(L.text, bw - (tx - bx) - 30);
+  let rem = Math.floor(dialog.shown);
+  lines.forEach((ln, i) => { if (rem > 0) ctx.fillText(ln.slice(0, rem), tx, ty + i * 27); rem -= ln.length + 1; });
+  const full = dialog.shown >= L.text.length;
+  if (full && !L.choices && Math.floor(time * 2.5) % 2) {
+    ctx.fillStyle = '#ffd166'; ctx.font = '16px system-ui'; ctx.textAlign = 'right';
+    ctx.fillText(touchMode ? 'tap ▼' : 'SPACE ▼', bx + bw - 18, by + bh - 14);
+  }
+  if (full && L.choices) {
+    const n = L.choices.length;
+    L.choices.forEach((c, i) => {
+      button(bx + 90, by - (n - i) * 54 - 8, bw - 180, 46, `${i + 1}.  ${c[0]}`, () => { c[1](); nextLine(); }, i === 0);
+    });
+  }
+}
+function drawEnd() {
+  drawNight(endKind === 'B', false);
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 48px Georgia, serif'; ctx.fillStyle = '#ffd166';
+  ctx.fillText(endKind === 'B' ? 'Raat Ka Muhafiz' : 'Bina Sitaron Ki Raat', VW / 2, 150);
+  ctx.font = 'italic 22px Georgia, serif'; ctx.fillStyle = '#e9d8a6';
+  ctx.fillText(endKind === 'B' ? 'Asli Ending — Shabaash, Saif!' : 'Ek aur ending bhi hai... kya aap usay dhoond sakte hain?', VW / 2, 192);
+  ctx.font = '18px system-ui'; ctx.fillStyle = 'rgba(255,255,255,.7)';
+  ctx.fillText('Shukriya "Chiragh" khelne ka!', VW / 2, 250);
+  button(VW / 2 - 170, 300, 340, 48, '1.  Aakhri Baab dobara khelein', continueGame, true);
+  button(VW / 2 - 170, 358, 340, 48, '2.  Nayi Kahani', startNew);
+}
+
+// ---------------------------------------------------------------- main draw / loop
+function draw() {
+  ui = [];
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.textBaseline = 'alphabetic';
+  if (state === 'title') { drawTitle(); drawFocusHint(); return; }
+  if (state === 'end') { drawEnd(); drawFocusHint(); return; }
+  if (dialog && dialog.bg) { drawNight(); drawDialog(); drawFocusHint(); return; }
+  if (!CH) return;
+  drawWorld(); drawHUD();
+  if (dialog) drawDialog();
+  if (state === 'pause') {
+    ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(0, 0, VW, VH);
+    ctx.textAlign = 'center'; ctx.font = 'bold 40px Georgia, serif'; ctx.fillStyle = '#ffd166'; ctx.fillText('Ruka Hua', VW / 2, VH / 2 - 20);
+    button(VW / 2 - 110, VH / 2 + 10, 220, 46, 'Jaari Rakhein', () => { state = 'play'; }, true);
+  }
+  drawFocusHint();
+  if (state === 'dead') {
+    ctx.fillStyle = `rgba(60,0,10,${.5 * (1 - deadT / 2.2) + .2})`; ctx.fillRect(0, 0, VW, VH);
+    ctx.textAlign = 'center'; ctx.font = 'bold 38px Georgia, serif'; ctx.fillStyle = '#ffd166';
+    ctx.fillText('Chiragh bujh gaya...', VW / 2, VH / 2);
+    ctx.font = '18px system-ui'; ctx.fillStyle = '#eee'; ctx.fillText('Aakhri jalaye hue lamp se dobara uth rahe ho', VW / 2, VH / 2 + 34);
+  }
+}
+function drawFocusHint() {
+  if (touchMode || document.hasFocus()) return;
+  const t = 'Keyboard chalane ke liye pehle game par ek baar CLICK karein';
+  ctx.font = 'bold 17px system-ui'; ctx.textAlign = 'center';
+  const w = ctx.measureText(t).width + 40;
+  ctx.globalAlpha = .75 + .25 * Math.sin(time * 4);
+  ctx.fillStyle = 'rgba(0,0,0,.85)'; rr(VW / 2 - w / 2, 56, w, 36, 10); ctx.fill();
+  ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#ffd166'; ctx.fillText(t, VW / 2, 80);
+  ctx.globalAlpha = 1;
+}
+let last = performance.now();
+function frame(t) {
+  const dt = Math.min(.05, (t - last) / 1000); last = t;
+  if (state !== 'pause') update(dt); else pressed.clear();
+  draw();
+  syncTouchUI();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------------------------------------------------------------- input
+function act(a) {
+  if (state === 'title' || state === 'end') { if ((a === 'confirm' || a === 'attack') && ui[0]) ui[0].fn(); return; }
+  if (state === 'dialog') { if (a === 'confirm' || a === 'attack' || a === 'interact') advanceDialog(); return; }
+  if (state === 'pause') { if (a === 'pause' || a === 'confirm') state = 'play'; return; }
+  if (state === 'play') { if (a === 'pause') { state = 'pause'; return; } pressed.add(a); }
+}
+const KEYMAP = { Space: 'attack', KeyJ: 'attack', Enter: 'confirm', KeyK: 'blast', ShiftLeft: 'dash', ShiftRight: 'dash', KeyL: 'dash', KeyE: 'interact', Escape: 'pause', KeyP: 'pause' };
+addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  if (/^Digit[1-4]$/.test(e.code)) { const b = ui[+e.code.slice(5) - 1]; if (b && state !== 'play') b.fn(); return; }
+  if (KEYMAP[e.code]) act(KEYMAP[e.code]);
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+function toCanvas(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * VW / r.width, y: (e.clientY - r.top) * VH / r.height }; }
+function setTouch(on) { touchMode = on; }
+let touchShown = null;
+function syncTouchUI() {
+  const show = touchMode && (state === 'play' || state === 'pause');
+  if (show !== touchShown) { document.getElementById('touch').classList.toggle('on', show); touchShown = show; }
+}
+function grabFocus() { try { window.focus(); cv.focus({ preventScroll: true }); } catch (_) {} }
+grabFocus();
+cv.addEventListener('pointerdown', e => {
+  grabFocus();
+  e.preventDefault();
+  if (e.pointerType === 'touch') setTouch(true);
+  const p = toCanvas(e);
+  for (const b of ui) if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { b.fn(); return; }
+  if (state === 'dialog') { advanceDialog(); return; }
+  if (state === 'play') {
+    if (touchMode && p.x < VW * .6) {
+      joy.id = e.pointerId; joy.active = true; joy.bx = joy.kx = p.x; joy.by = joy.ky = p.y; joy.x = joy.y = 0;
+      try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+    } else if (!touchMode) pressed.add('attack');
+  }
+});
+cv.addEventListener('pointermove', e => {
+  if (joy.id !== e.pointerId) return;
+  const p = toCanvas(e); let dx = p.x - joy.bx, dy = p.y - joy.by; const d = Math.hypot(dx, dy);
+  if (d > 55) { dx = dx / d * 55; dy = dy / d * 55; }
+  joy.kx = joy.bx + dx; joy.ky = joy.by + dy; joy.x = dx / 55; joy.y = dy / 55;
+});
+const endJoy = e => { if (joy.id === e.pointerId) { joy.id = null; joy.active = false; joy.x = joy.y = 0; } };
+cv.addEventListener('pointerup', endJoy); cv.addEventListener('pointercancel', endJoy);
+document.querySelectorAll('.tb').forEach(b => b.addEventListener('pointerdown', e => {
+  grabFocus(); e.preventDefault(); e.stopPropagation(); setTouch(true); act(b.dataset.a);
+}));
+</script>
+</body>
+</html>
