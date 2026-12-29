@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ur">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Chiragh 3D — Andheri Surangen</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden; font-family: Georgia, 'Times New Roman', serif; color: #eee; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 20px; color: #d9b878; letter-spacing: 1px; text-align: center; z-index: 30; }
+  #loading a { color: #ffd166; }
+  #hud { display: none; pointer-events: none; }
+  #topl { position: fixed; left: 16px; top: 14px; z-index: 5; }
+  #hp span { font-size: 24px; color: #3a1a1a; text-shadow: 0 0 2px #000; margin-right: 2px; }
+  #hp span.on { color: #ff3a4a; text-shadow: 0 0 10px rgba(255,40,60,.8); }
+  #oil { width: 210px; height: 12px; border: 1px solid rgba(255,210,140,.5); border-radius: 7px; margin-top: 6px; background: rgba(0,0,0,.5); overflow: hidden; }
+  #oilf { height: 100%; width: 100%; transition: width .2s; }
+  #oiltxt { font-size: 11px; color: #d9b878; margin-top: 2px; letter-spacing: 1px; }
+  #obj { margin-top: 8px; font-size: 15px; color: #ffe0a0; text-shadow: 0 1px 4px #000; max-width: 46vw; }
+  #cnt { font-size: 13px; color: #cbb; margin-top: 3px; text-shadow: 0 1px 3px #000; }
+  #mini { position: fixed; right: 14px; top: 14px; width: 144px; border: 1px solid rgba(255,210,140,.35); border-radius: 6px; image-rendering: pixelated; z-index: 5; opacity: .9; }
+  #fps { position: fixed; right: 16px; bottom: 8px; font: 11px monospace; color: rgba(255,255,255,.35); z-index: 5; }
+  #boss { display: none; position: fixed; left: 50%; top: 18px; transform: translateX(-50%); width: min(520px, 60vw); text-align: center; z-index: 5; }
+  #boss .t { font-size: 15px; color: #e8b0ff; letter-spacing: 3px; text-shadow: 0 0 8px #a020ff; }
+  #bossb { height: 12px; background: rgba(0,0,0,.6); border: 1px solid #8a40c0; border-radius: 6px; overflow: hidden; margin-top: 4px; }
+  #bossf { height: 100%; background: linear-gradient(90deg, #600080, #ff2060); transition: width .2s; }
+  #bossf.stun { background: linear-gradient(90deg, #ffb040, #fff0b0); box-shadow: 0 0 12px #ffd070; }
+  #prompt { position: fixed; left: 50%; bottom: 22%; transform: translateX(-50%); font-size: 18px; color: #ffe8b0; background: rgba(20,10,0,.6); border: 1px solid rgba(255,190,90,.5); padding: 6px 16px; border-radius: 18px; opacity: 0; transition: opacity .2s; z-index: 6; }
+  #whisper { position: fixed; left: 50%; top: 40%; transform: translateX(-50%); font-style: italic; font-size: 22px; color: rgba(190,200,255,.9); text-shadow: 0 0 14px #406; opacity: 0; transition: opacity 1.2s; z-index: 6; letter-spacing: 4px; }
+  #toasts { position: fixed; left: 50%; top: 92px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; z-index: 7; }
+  .toast { background: rgba(0,0,0,.7); border: 1px solid rgba(255,255,255,.2); padding: 6px 14px; border-radius: 8px; font-size: 15px; animation: tin .3s ease-out, tout .5s 3.1s forwards; }
+  .toast.good { border-color: rgba(255,200,90,.7); color: #ffe6a8; } .toast.bad { border-color: rgba(255,60,60,.7); color: #ffb0b0; }
+  @keyframes tin { from { opacity: 0; transform: translateY(-8px); } } @keyframes tout { to { opacity: 0; } }
+  #dialog { display: none; position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); width: min(760px, 92vw); background: linear-gradient(180deg, rgba(20,14,10,.94), rgba(8,6,4,.96)); border: 1px solid rgba(255,190,100,.45); border-radius: 12px; padding: 14px 20px 12px; z-index: 10; box-shadow: 0 0 40px rgba(0,0,0,.8); pointer-events: auto; }
+  .dname { font-weight: bold; font-size: 15px; letter-spacing: 2px; color: #ffd166; margin-bottom: 6px; }
+  .n-saaya { color: #d080ff; text-shadow: 0 0 8px #8020c0; } .n-raavi { color: #a8c0e0; } .n-diary { color: #e8d0a0; }
+  #dtext { font-size: 18px; line-height: 1.5; min-height: 54px; }
+  #dhint { text-align: right; font-size: 12px; color: rgba(255,255,255,.45); margin-top: 4px; }
+  #screen { display: none; position: fixed; inset: 0; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(10,6,14,.55), rgba(0,0,0,.92)); z-index: 20; }
+  .panel { text-align: center; max-width: 640px; padding: 20px; }
+  .panel h1 { font-size: clamp(40px, 8vw, 78px); margin: 6px 0; color: #ffcf80; text-shadow: 0 0 30px rgba(255,140,40,.6), 0 0 4px #000; letter-spacing: 2px; }
+  .panel h2 { font-size: 40px; color: #ffcf80; margin: 6px 0 14px; } .panel h2.blood { color: #ff4050; text-shadow: 0 0 20px #a00010; }
+  .kicker { letter-spacing: 6px; font-size: 13px; color: #b08ad8; }
+  .sub { font-style: italic; color: #d8c8b0; margin: 4px 0 20px; }
+  .panel button { display: block; width: 300px; max-width: 80vw; margin: 9px auto; padding: 11px; font: 17px Georgia, serif; color: #f3e6cc; background: rgba(40,26,14,.85); border: 1px solid rgba(255,190,100,.4); border-radius: 9px; cursor: pointer; }
+  .panel button:hover { background: rgba(80,48,20,.9); border-color: #ffc060; }
+  .panel button.main { background: linear-gradient(180deg, #a5641c, #6a3a10); border-color: #ffc060; color: #fff; box-shadow: 0 0 18px rgba(255,150,40,.35); }
+  .tech { font-size: 12px; color: rgba(200,190,255,.6); margin-top: 18px; letter-spacing: .5px; line-height: 1.6; }
+  .warn { font-size: 13px; color: rgba(255,255,255,.5); }
+  .stats { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; margin: 8px 0 18px; font-size: 17px; color: #f0e0c0; }
+  #touch { display: none; } body.touch #touch { display: block; }
+  .tb { position: fixed; width: 64px; height: 64px; border-radius: 50%; background: rgba(40,26,14,.55); border: 2px solid rgba(255,200,120,.5); color: #ffe0a0; font-size: 26px; display: flex; align-items: center; justify-content: center; z-index: 8; pointer-events: auto; touch-action: none; }
+  #bA { right: 26px; bottom: 30px; width: 78px; height: 78px; font-size: 32px; } #bK { right: 118px; bottom: 22px; } #bD { right: 22px; bottom: 124px; } #bE { right: 108px; bottom: 102px; font: bold 24px Georgia; }
+  #bP { right: 172px; top: 14px; width: 42px; height: 42px; font-size: 18px; }
+  #joy { display: none; position: fixed; width: 120px; height: 120px; border-radius: 50%; border: 2px solid rgba(255,200,120,.35); background: rgba(0,0,0,.2); z-index: 8; pointer-events: none; }
+  #knob { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,200,120,.45); }
+  body.touch #mini { width: 110px; }
+  @media (max-height: 460px) { #obj { font-size: 13px; } #dtext { font-size: 15px; min-height: 40px; } #dialog { bottom: 8px; padding: 8px 14px; } .panel h1 { font-size: 38px; } .panel button { padding: 7px; margin: 5px auto; } .tech { display: none; } }
+</style>
+</head>
+<body>
+<canvas id="gl" tabindex="0"></canvas>
+<div id="loading">Andheri surangen ban rahi hain...</div>
+<div id="hud">
+  <div id="topl"><div id="hp"></div><div id="oil"><div id="oilf"></div></div><div id="oiltxt">LANTERN KA TEL</div><div id="obj"></div><div id="cnt"></div></div>
+  <canvas id="mini"></canvas>
+  <div id="boss"><div class="t">KAALA DIL — SAAYA</div><div id="bossb"><div id="bossf"></div></div></div>
+  <div id="prompt"></div><div id="whisper"></div><div id="toasts"></div><div id="fps"></div>
+</div>
+<div id="dialog"><div id="dname" class="dname"></div><div id="dtext"></div><div id="dhint">E / Enter / tap — aage</div></div>
+<div id="screen"></div>
+<div id="touch">
+  <div class="tb" id="bA" data-a="attack">✦</div><div class="tb" id="bK" data-a="flare">☀</div>
+  <div class="tb" id="bD" data-a="dash">»</div><div class="tb" id="bE" data-a="interact">E</div><div class="tb" id="bP" data-a="pause">❚❚</div>
+  <div id="joy"><div id="knob"></div></div>
+</div>
+<script src="src/audio.js"></script>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+<script type="module" src="src3d/main.js"></script>
+</body>
+</html>

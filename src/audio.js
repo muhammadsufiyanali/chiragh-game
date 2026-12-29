@@ -40,8 +40,10 @@ const SND = (() => {
     shoot: [320, 520, 'sine', .022, .1], die: [300, 30, 'sawtooth', .11, 1.2],
     armor: [900, 650, 'square', .03, .08], beep: [1000, 1000, 'square', .025, .06],
     chest: [300, 620, 'triangle', .07, .3], page: [500, 900, 'sine', .05, .3],
+    heart: [75, 42, 'sine', .45, .16], heart2: [62, 36, 'sine', .32, .14], scare: [1500, 160, 'sawtooth', .1, .75],
+    orb: [190, 95, 'sine', .07, .3],
   };
-  const NOISES = { explode: [900, .5, .35, 120], slam: [300, .4, .3, 90], heavy: [1500, .12, .08, 0] };
+  const NOISES = { explode: [900, .5, .35, 120], slam: [300, .4, .3, 90], heavy: [1500, .12, .08, 0], whisper: [2400, 1.3, .06, 0], bats: [5000, .7, .09, 0], rumble: [160, 1.8, .4, 45], scare: [3000, .5, .12, 0] };
   const ARPS = { ach: [659, 784, 988, 1319], free: [523, 659, 784, 1047], win: [392, 523, 659, 784, 1047] };
   const lastT = {};
   function tone(f0, f1, type, g, dur, t) {
@@ -78,6 +80,8 @@ const SND = (() => {
     well:   { bpm: 62,  root: 45, scale: [0, 1, 4, 5, 7, 8, 11], drums: 0, dens: .33, bass: [0, 1, 0, 5] },
     boss:   { bpm: 136, root: 45, scale: [0, 1, 4, 5, 7, 8, 11], drums: 2, dens: .7,  bass: [0, 0, 1, 0] },
     end:    { bpm: 66,  root: 53, scale: [0, 2, 4, 7, 9],        drums: 0, dens: .4,  bass: [0, 5, 7, 5] },
+    horror: { bpm: 48,  root: 38, scale: [0, 1, 3, 6, 7, 8, 11], drums: 0, dens: .2,  bass: [0, 1, 0, 6] },
+    horrorboss: { bpm: 124, root: 38, scale: [0, 1, 3, 6, 7, 8, 11], drums: 2, dens: .6, bass: [0, 1, 6, 1] },
   };
   let song = null, cur = '', step = 0, nextT = 0;
   const phraseCache = {};

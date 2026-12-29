@@ -34,3 +34,37 @@ Ek kahani wali 2D action-adventure browser game. Saif ke saath andhere mein doob
 - `src/data.js`: kahani, naqshe, achievements, dukaan
 - `src/gfx.js`: graphics (naqshe, characters, bosses)
 - `src/game.js`: game engine, HUD, menus, controls
+
+---
+
+## 🕯 Naya: 3D Horror Baab — "Andheri Surangen" (`3d.html`)
+
+Kunwein ke neeche ki surangon mein ek mukammal 3D horror chapter. Main menu mein **"3D Horror Baab"** dabayein, ya seedha `3d.html` kholein.
+
+**Kahani:** Saif ko paanch purane chiragh jala kar Mohr wala darwaza kholna hai. Phir arena mein Saaya ke **Kaala Dil** ko todna hai. Lantern ka tel khatam hota rehta hai, roohein aur keere andhere mein chhupe hain.
+
+**Graphics tech (sab Three.js se, sab procedural, koi image file nahi):**
+
+| Feature | Game mein kahan hai |
+|---|---|
+| 3D models | Saif, lantern, keere, roohein, Saaya boss, chiragh: sab code se bane |
+| PBR materials | Har cheez `MeshStandard/PhysicalMaterial` hai: albedo, normal aur roughness maps |
+| Displacement maps | Pathar ka farsh aur eenton ki deewarein asli 3D ubhar ke saath |
+| Instancing | Deewarein, sutoon, crystal, haddiyan, khumbiyan, mombattiyan, chamgadar |
+| Shadow maps | Chaand ki roshni ke spotlights (aur High par lantern bhi) asli saaye daalte hain |
+| Boids | Chamgadaron ke jhund (separation/alignment/cohesion), lantern se bhaagte hain |
+| Emissive + Bloom | Aag, aankhein, khumbiyan, runes, Kaala Dil: UnrealBloom se chamakte hain |
+| Volumetric lighting | Chaand ki roshni ke shafts (noise shader) + dhool ke zarre |
+| Particle system | Angaare, chingariyan, dhuaan, spores, hit effects (GPU points) |
+| Screen-space reflections | Custom SSR shader: paani ke talaab aur geela farsh reflect karte hain |
+| Refraction | Crystal aur lantern ka sheesha (`transmission` + `ior`) |
+| Horror post-FX | Vignette, film grain, chromatic aberration, darr par screen distortion |
+
+**Controls:** WASD chalo · Mouse drag ya Q/R camera · Mouse wheel zoom · SPACE/J noor ka teer · K roshni ka dhamaka · SHIFT dash · E chiragh jalao · P pause · M music.
+Mobile par: bayan taraf joystick, daayein taraf buttons, screen drag karke camera ghumayein.
+
+**Graphics setting:** Title menu se Low / Medium / High chunein. Mobile par Low khud chalu hota hai. SSR Medium aur High par chalta hai.
+
+> Note: 3D mode ES modules use karta hai, is liye file ko double-click se nahi, **server par** chalayein (Vercel ya `npx serve .`). Three.js `vendor/three/` mein shamil hai (MIT license), internet ki zaroorat nahi.
+
+**3D files:** `3d.html`, `src3d/main.js` (game logic), `src3d/level.js` (level builder), `src3d/models.js` (3D models), `src3d/fx.js` (particles, boids, shafts), `src3d/post.js` (SSR, bloom, horror shader), `src3d/textures.js` (procedural PBR textures), `src3d/mapdata.js` (naqsha).

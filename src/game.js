@@ -1093,11 +1093,12 @@ function drawTitle() {
   ctx.shadowBlur = 0;
   ctx.font = 'italic 26px Georgia, serif'; ctx.fillStyle = '#f1e3b8'; ctx.fillText('Noor Nagar ki Aakhri Roshni', VW / 2, 192);
   ctx.strokeStyle = 'rgba(255,209,102,.5)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(VW / 2 - 180, 210); ctx.lineTo(VW / 2 + 180, 210); ctx.stroke();
-  const s = loadSave(), bw = 320, bx = VW / 2 - bw / 2; let y = 340;
-  button(bx, y, bw, 44, '1.  Nayi Kahani', startNew, true); y += 52;
-  if (s && s.ch > 0) { button(bx, y, bw, 44, `2.  Jaari Rakhein (Baab ${s.ch + 1})`, continueGame); y += 52; }
+  const s = loadSave(), bw = 320, bx = VW / 2 - bw / 2; let y = 236;
+  button(bx, y, bw, 44, '1.  Nayi Kahani', startNew, true); y += 50;
+  if (s && s.ch > 0) { button(bx, y, bw, 44, `2.  Jaari Rakhein (Baab ${s.ch + 1})`, continueGame); y += 50; }
   const got = Object.keys(ACHV.u).length;
-  button(bx, y, bw, 44, `${ui.length + 1}.  Achievements  (${got}/${ACHS.length})`, () => { menuBack = 'title'; state = 'ach'; }); y += 52;
+  button(bx, y, bw, 44, `${ui.length + 1}.  Achievements  (${got}/${ACHS.length})`, () => { menuBack = 'title'; state = 'ach'; }); y += 50;
+  button(bx, y, bw, 44, `${ui.length + 1}.  3D Horror Baab  (naya!)`, () => { location.href = '3d.html'; }); y += 50;
   button(bx, y, bw, 44, `${ui.length + 1}.  Music: ${SND.musicOn ? 'ON' : 'OFF'}`, () => { SND.init(); SND.toggleMusic(); });
   ctx.font = '13px system-ui'; ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.textAlign = 'center';
   ctx.fillText('WASD chalna · SPACE hamla (3x combo) · K blast · SHIFT dash · E baat · M music · P rokna   |   Mobile: tap kar ke khelein', VW / 2, VH - 12);
